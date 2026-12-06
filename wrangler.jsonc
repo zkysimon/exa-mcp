@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "exa-proxy",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-22",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // 允许把管理后台的 HTML 作为文本模块 import 进来
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+
+  // 号池 / 访问令牌 / 统计全部存放在一个 Durable Object 里，
+  // 部署时自动创建，无需手动建 KV/R2/D1。
+  "durable_objects": {
+    "bindings": [{ "name": "KEY_POOL", "class_name": "KeyPool" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KeyPool"] }],
+
+  // 非敏感配置。敏感值（ADMIN_TOKEN / CLIENT_TOKEN）用 `wrangler secret put` 设置。
+  "vars": {
+    "UPSTREAM_BASE": "https://api.exa.ai"
+    // 自定义域名部署时，把域名填进来，MCP 端点的 Host 校验才会通过：
+    // "MCP_HOSTS": "exa.example.com",
+    // 需要跨源访问 MCP 时再打开（逗号分隔）：
+    // "MCP_ALLOWED_ORIGINS": "*"
+  },
+
+  "observability": {
+    "enabled": true,
+    "logs": { "head_sampling_rate": 1 }
+  }
+
+  // 自定义域名（可选）：
+  // "routes": [{ "pattern": "exa.example.com", "custom_domain": true }]
+}

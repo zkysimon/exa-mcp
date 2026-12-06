@@ -1,0 +1,3 @@
+# Copy to .dev.vars and populate locally. Never commit real credentials.
+ADMIN_TOKEN=""
+CLIENT_TOKEN=""
