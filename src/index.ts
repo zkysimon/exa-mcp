@@ -70,33 +70,22 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-/** 客户端鉴权：CLIENT_TOKEN 或号池中的访问令牌；均未配置时保持开放（兼容旧行为）。 */
+/** 客户端必须提供 CLIENT_TOKEN 或号池中的有效访问令牌。 */
 async function requireClient(
   request: Request,
   env: Env,
 ): Promise<Response | null> {
   const token = extractKey(request);
-  const pool = keyPool(env);
+  if (!token) return jsonError(401, "Unauthorized: 未提供 Exa 访问密钥");
 
-  if (token) {
-    if (env.CLIENT_TOKEN && (await timingSafeEqual(token, env.CLIENT_TOKEN))) {
-      return null;
-    }
-    if (await pool.hasToken(token)) return null;
-    return jsonError(
-      401,
-      "Unauthorized: 无效或缺失的 Exa 访问密钥（x-api-key / Authorization: Bearer / ?token=）",
-    );
+  if (env.CLIENT_TOKEN && (await timingSafeEqual(token, env.CLIENT_TOKEN))) {
+    return null;
   }
-
-  if (env.CLIENT_TOKEN) {
-    return jsonError(401, "Unauthorized: 未提供 Exa 访问密钥");
-  }
-  if ((await pool.countTokens()) > 0) {
-    return jsonError(401, "Unauthorized: 未提供 Exa 访问密钥");
-  }
-  // 未配置任何访问令牌：保持与旧版一致的开放行为。
-  return null;
+  if (await keyPool(env).hasToken(token)) return null;
+  return jsonError(
+    401,
+    "Unauthorized: 无效或缺失的 Exa 访问密钥（x-api-key / Authorization: Bearer / ?token=）",
+  );
 }
 
 /** 将请求转发到 Exa 上游，带号池轮询与失效剔除。 */

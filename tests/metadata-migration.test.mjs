@@ -23,8 +23,8 @@ test("metadata columns migrate an old SQLite database without losing records or 
     assert.equal(legacy.cost_usd,null); assert.equal(legacy.task_cost_usd,null);
     assert.equal((await admin("overview")).analytics.total,1);
     assert.equal((await admin("trend?range=7d")).points.reduce((n,p)=>n+p.total,0),1);
-    await runtime.dispatchFetch("http://localhost/__fixture",{method:"POST",body:JSON.stringify({keys:[{api_key:"migration-account"}]})});
-    const response = await runtime.dispatchFetch("http://localhost/batches?query=not-logged",{headers:{"user-agent":"NightlyProbe/3.0"}});
+    await runtime.dispatchFetch("http://localhost/__fixture",{method:"POST",body:JSON.stringify({keys:[{api_key:"migration-account"}],tokens:[{token:"test-migration-client"}]})});
+    const response = await runtime.dispatchFetch("http://localhost/batches?query=not-logged",{headers:{"user-agent":"NightlyProbe/3.0","x-api-key":"test-migration-client"}});
     await response.text();
     records = (await admin("requests")).requests;
     assert.equal(records.length,2); assert.deepEqual(records[1],legacy);

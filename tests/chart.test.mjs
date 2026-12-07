@@ -22,7 +22,8 @@ test("console removes explanatory copy without leaving stale element references"
   assert.ok(html.includes('id="requestRows"'));
   assert.ok(html.includes('id="keyImport"'));
   assert.ok(html.includes("此操作不可恢复"));
-  assert.ok(html.includes("代理对所有人开放"));
+  assert.ok(html.includes("未配置客户端令牌，REST 和 MCP 请求将被拒绝"));
+  assert.ok(html.includes("若未设置 CLIENT_TOKEN，REST 和 MCP 请求将全部被拒绝"));
 });
 
 test("smooth paths handle empty, single and flat series", () => {
