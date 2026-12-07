@@ -224,14 +224,6 @@ function sanitizeSearchNote(value: unknown): ExaSearchNote | null {
   return { code, path, message };
 }
 
-export function sanitizeSearchWarnings(value: unknown): ExaSearchNote[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const warnings = value
-    .map((item) => sanitizeSearchNote(item))
-    .filter((warning): warning is ExaSearchNote => warning !== null);
-  return warnings.length > 0 ? warnings : undefined;
-}
-
 export function sanitizeSearchNotices(value: unknown): ExaSearchNote[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const notices = value.flatMap((item): ExaSearchNote[] => {
@@ -339,36 +331,7 @@ export function sanitizeContentsResponse(response: unknown): ExaSearchResponse {
   return sanitizeTopLevelResponse(response);
 }
 
-export function sanitizeDeepSearchStructuredResponse(
-  response: unknown,
-): Record<string, unknown> {
-  const sanitized = sanitizeTopLevelResponse(response);
-  const structured: Record<string, unknown> = {};
-
-  if (sanitized.output) {
-    const output: Record<string, unknown> = { ...sanitized.output };
-    if (isRecord(response) && isRecord(response.output)) {
-      output.content = response.output.content;
-    }
-    structured.output = output;
-  }
-  if (sanitized.results) structured.results = sanitized.results;
-  if (sanitized.searchTime !== undefined) structured.searchTime = sanitized.searchTime;
-  if (sanitized.costDollars) structured.costDollars = sanitized.costDollars;
-
-  return structured;
-}
-
 // ==================== notices（与官方 searchNotes.ts 一致） ====================
-
-export function logSearchWarnings(
-  response: { warnings?: unknown } | null | undefined,
-  logger: { log: (message: string) => void },
-): void {
-  for (const warning of sanitizeSearchWarnings(response?.warnings) ?? []) {
-    logger.log(`Exa API warning ${warning.code} at ${warning.path}: ${warning.message}`);
-  }
-}
 
 export function formatSearchNotices(notices: readonly ExaSearchNote[]): string {
   return notices.map((notice) => `Note: ${notice.message}`).join("\n");
