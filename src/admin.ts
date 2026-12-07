@@ -37,7 +37,14 @@ export async function handleAdminApi(
 
   // ---------- 概览 ----------
   if (suffix === "overview" && method === "GET") {
-    return json({ stats: await pool.stats(), analytics: await pool.dashboard(), events: await pool.recentEvents(), auth_enabled: !!env.CLIENT_TOKEN || (await pool.countTokens()) > 0 });
+    const stats = await pool.stats();
+    return json({
+      stats,
+      analytics: await pool.dashboard(),
+      events: await pool.recentEvents(),
+      auth_enabled: true,
+      client_token_configured: !!env.CLIENT_TOKEN || stats.total_tokens > 0,
+    });
   }
 
   if (suffix === "trend" && method === "GET") {

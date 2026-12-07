@@ -5,11 +5,12 @@ import { createServer } from "node:http";
 import { afterEach, beforeEach, test } from "node:test";
 import { createRuntime, MockResponse } from "./admin-runtime.mjs";
 
+const CLIENT = "test-agent-client";
 const KEYS = ["rest-account-A", "rest-account-B", "rest-account-C"];
 const json = (value, status = 200) => new MockResponse(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 let runtime, options, upstream, requests, persistPath;
 const request = (path, method = "GET", body, headers = {}) => runtime.dispatchFetch("http://localhost" + path, {
-  method, headers: { "content-type": "application/json", ...headers },
+  method, headers: { "content-type": "application/json", "x-api-key": CLIENT, ...headers },
   ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
 });
 const fixture = (body) => request("/__fixture", "POST", body);
@@ -20,7 +21,7 @@ const mcp = (args) => request("/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "
 beforeEach(async () => {
   requests = [];
   upstream = () => { throw new Error("Unexpected upstream request"); };
-  options = { outboundService: async (req) => {
+  options = { bindings: { UPSTREAM_BASE: "https://mock-exa.invalid", ADMIN_TOKEN: "test-admin-token", CLIENT_TOKEN: CLIENT }, outboundService: async (req) => {
     const url = new URL(req.url);
     const entry = { path: url.pathname, search: url.search, method: req.method, key: req.headers.get("x-api-key"),
       accept: req.headers.get("accept"), lastEvent: req.headers.get("last-event-id"), beta: req.headers.get("exa-beta"),
@@ -135,7 +136,7 @@ test("ambiguous create network failures never duplicate a potentially paid run",
   try {
     await runtime.dispose();
     runtime = await createRuntime({ outboundService: undefined, bindings: {
-      UPSTREAM_BASE: `http://127.0.0.1:${server.address().port}`, ADMIN_TOKEN: "test-admin-token",
+      UPSTREAM_BASE: `http://127.0.0.1:${server.address().port}`, ADMIN_TOKEN: "test-admin-token", CLIENT_TOKEN: CLIENT,
     } });
     await fixture({ keys: KEYS.map((api_key) => ({ api_key })) });
     const response = await create();

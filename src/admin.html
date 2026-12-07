@@ -729,7 +729,7 @@
         $("poolBottom").innerHTML = '<span>累计自动剔除 <b>' + number(s.total_removed_keys) + '</b></span><span>冷却 <b>' + number(s.total_cooldowns) + '</b> 次</span>';
         const warnings = [];
         if (!s.available_keys) warnings.push("当前没有可用密钥，请导入 Key、启用已暂停的 Key，或等待冷却结束。");
-        if (!overview.auth_enabled) warnings.push("尚未开启客户端鉴权，代理对所有人开放。请添加访问令牌。");
+        if (!overview.client_token_configured) warnings.push("未配置客户端令牌，REST 和 MCP 请求将被拒绝。请生成访问令牌或设置 CLIENT_TOKEN。");
         $("warning").className = "banner" + (!s.available_keys ? " error" : "") + (warnings.length ? "" : " hidden");
         $("warning").innerHTML = icon("alert") + '<span>' + esc(warnings.join(" ")) + '</span>';
       }
@@ -1062,7 +1062,7 @@
       };
 
       $("tokenDeleteAll").onclick = async () => {
-        if (!(await mdDialog("清空全部令牌", "<p>清空后若未设置 CLIENT_TOKEN，代理将不再鉴权，任何人均可使用！</p>", "全部删除", "confirm", "", "清空"))) return;
+        if (!(await mdDialog("清空全部令牌", "<p>清空后，已生成的令牌将失效。若未设置 CLIENT_TOKEN，REST 和 MCP 请求将全部被拒绝。</p>", "全部删除", "confirm", "", "清空"))) return;
         try {
           const data = await api("/tokens?all=1", { method: "DELETE" });
           toast("已清空 " + data.removed + " 个");

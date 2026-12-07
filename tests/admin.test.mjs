@@ -31,6 +31,59 @@ test("status page is removed without exposing stats or contacting Exa", async ()
   assert.equal(attempts.length,0);
 });
 
+const mcpDiscovery = (path = "/mcp", headers = {}) => fetch(path, {
+  method: "POST",
+  headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+});
+
+test("REST and MCP require a client token before setup and after the last token is removed", async () => {
+  await fixture({ keys: [{ api_key: "upstream-account" }] });
+  const assertDenied = async () => {
+    attempts.length = 0;
+    assert.equal((await proxy()).status, 401);
+    assert.equal((await mcpDiscovery()).status, 401);
+    assert.equal((await mcpDiscovery("/mcp/")).status, 401);
+    assert.equal(attempts.length, 0);
+  };
+  await assertDenied();
+  assert.equal((await overview()).auth_enabled, true);
+  assert.equal((await overview()).client_token_configured, false);
+  const created = await (await admin("tokens", "POST", { generate: 1 })).json();
+  const [token] = created.generated;
+  assert.equal((await overview()).client_token_configured, true);
+  assert.equal((await proxy("/search", token)).status, 200);
+  upstream = () => json({ jsonrpc: "2.0", id: 1, result: { tools: [] } });
+  assert.equal((await mcpDiscovery("/mcp", { authorization: "Bearer " + token })).status, 200);
+  assert.equal(attempts.length, 2);
+  assert.equal((await admin("tokens?all=1", "DELETE")).status, 200);
+  await assertDenied();
+  assert.equal((await proxy("/search", token)).status, 401);
+  assert.equal((await mcpDiscovery("/mcp", { authorization: "Bearer " + token })).status, 401);
+  assert.equal((await overview()).client_token_configured, false);
+  assert.equal(attempts.length, 0);
+});
+
+test("the global client token works without a generated token, while invalid credentials are rejected", async () => {
+  await mf.dispose();
+  mf = await createRuntime({
+    bindings: { UPSTREAM_BASE: "https://mock-exa.invalid", ADMIN_TOKEN: "test-admin-token", CLIENT_TOKEN: "test-global-client" },
+    outboundService: async request => {
+      attempts.push(new URL(request.url).pathname);
+      return json({ jsonrpc: "2.0", id: 1, result: { tools: [] } });
+    },
+  });
+  await fixture({ keys: [{ api_key: "upstream-account" }] });
+  assert.equal((await overview()).client_token_configured, true);
+  assert.equal((await proxy()).status, 401);
+  assert.equal((await proxy("/search", "wrong-client")).status, 401);
+  assert.equal((await mcpDiscovery("/mcp", { authorization: "Bearer wrong-client" })).status, 401);
+  assert.equal(attempts.length, 0);
+  assert.equal((await proxy("/search", "test-global-client")).status, 200);
+  assert.equal((await mcpDiscovery("/mcp/", { authorization: "Bearer test-global-client" })).status, 200);
+  assert.deepEqual(attempts, ["/search", "/mcp"]);
+});
+
 test("only supported REST calls that reach Exa affect request logs, totals and trends", async () => {
   await fixture({ keys: [{ api_key: "upstream-account" }], tokens: [{ token: "client-token" }] });
   upstream = req => {
@@ -72,7 +125,7 @@ test("only supported REST calls that reach Exa affect request logs, totals and t
 });
 
 test("documented REST route families still proxy and keep resource IDs out of operation names", async () => {
-  await fixture({ keys: [{ api_key: "upstream-account" }] });
+  await fixture({ keys: [{ api_key: "upstream-account" }], tokens: [{ token: "client-token" }] });
   const calls = [
     ["POST", "/chat/completions"], ["POST", "/responses/resource-id/cancel"],
     ["GET", "/research/v1/resource-id"], ["DELETE", "/batches/resource-id"],
@@ -80,7 +133,7 @@ test("documented REST route families still proxy and keep resource IDs out of op
     ["GET", "/websets/v0/webhooks/resource-id/attempts"],
     ["POST", "/websets/v0/websets/resource-id/searches/search-id/cancel"],
   ];
-  for (const [method, path] of calls) assert.equal((await fetch(path, { method })).status, 200, path);
+  for (const [method, path] of calls) assert.equal((await fetch(path, { method, headers: { "x-api-key": "client-token" } })).status, 200, path);
   assert.deepEqual(attempts.map(request => request.path), calls.map(([, path]) => path));
   const { requests } = await (await admin("requests")).json();
   assert.equal(requests.length, calls.length);
@@ -124,9 +177,9 @@ test("REST retries count as one business call and two upstream attempts", async 
 });
 
 test("exhausted retries preserve the upstream error in both the response and the dashboard", async () => {
-  await fixture({ keys: [{ api_key: "only-account" }] });
+  await fixture({ keys: [{ api_key: "only-account" }], tokens: [{ token: "client-token" }] });
   upstream = () => json({ error: "limited" }, 429);
-  const response = await proxy("/search");
+  const response = await proxy("/search", "client-token");
   assert.equal(response.status, 429);
   assert.deepEqual(await response.json(), { error: "limited" });
   const { requests } = await (await admin("requests?status=429")).json();
@@ -135,9 +188,10 @@ test("exhausted retries preserve the upstream error in both the response and the
 });
 
 test("empty and all-cooling pools fail gracefully without bypassing cooldown", async () => {
-  assert.equal((await proxy()).status,503);
+  await fixture({tokens:[{token:"client-token"}]});
+  assert.equal((await proxy("/search", "client-token")).status,503);
   await fixture({keys:[{api_key:"cooling-account"}],cooling:["cooling-account"]});
-  assert.equal((await proxy()).status,503);assert.equal(attempts.length,0);
+  assert.equal((await proxy("/search", "client-token")).status,503);assert.equal(attempts.length,0);
   const data = await overview();
   assert.equal(data.stats.cooling_keys,1);
   assert.equal(data.analytics.total,0);
@@ -145,17 +199,17 @@ test("empty and all-cooling pools fail gracefully without bypassing cooldown", a
 
 test("Key pause, note editing and explicit cooldown reset work", async () => {
   const key="manageable-account";
-  await fixture({keys:[{api_key:key}],cooling:[key]});
+  await fixture({keys:[{api_key:key}],tokens:[{token:"client-token"}],cooling:[key]});
   assert.equal((await admin("keys","PATCH",{api_key:key,remark:"primary",disabled:true})).status,200);
-  assert.equal((await proxy()).status,503);
+  assert.equal((await proxy("/search", "client-token")).status,503);
   let keys=await (await admin("keys")).json();assert.equal(keys.keys[0].remark,"primary");assert.equal(keys.keys[0].disabled,true);
   await admin("keys","PATCH",{api_key:key,disabled:false,clear_cooldown:true});
-  assert.equal((await proxy()).status,200);
+  assert.equal((await proxy("/search", "client-token")).status,200);
   keys=await (await admin("keys")).json();assert.equal(keys.keys[0].requests,1);assert.equal(keys.keys[0].successes,1);
 });
 
 test("hosted MCP runs the tool; MCP handshakes do not count as business calls", async () => {
-  await fixture({keys:[{api_key:"agent-account"}]});
+  await fixture({keys:[{api_key:"agent-account"}],tokens:[{token:"client-token",remark:"Test client"}]});
   upstream = async request => {
     assert.equal(request.url, "https://mcp.exa.ai/mcp");
     const rpc = await request.json();
@@ -163,14 +217,14 @@ test("hosted MCP runs the tool; MCP handshakes do not count as business calls", 
       : { content: [], structuredContent: { id: "agent_run_test", status: "completed", output: { text: "done" } } };
     return json({ jsonrpc: "2.0", id: rpc.id, result });
   };
-  const mcp = body => fetch("/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream"},body:JSON.stringify(body)});
+  const mcp = body => fetch("/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream","x-api-key":"client-token"},body:JSON.stringify(body)});
   const init=await mcp({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"test",version:"1"}}});
   assert.equal(init.status,200);await init.text();
   assert.equal((await overview()).analytics.today.total,0);
   const res=await mcp({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"agent_run",arguments:{query:"private research"}}});
   const body=await res.text();assert.equal(res.status,200);assert.ok(body.includes("completed"),body);
   const data=await overview();assert.equal(data.analytics.today.total,1);assert.equal(data.analytics.today.upstream,1);assert.equal(data.analytics.today.retries,0);
-  const logs=await (await admin("requests")).json();assert.equal(logs.requests[0].operation,"agent_run");assert.equal(logs.requests[0].client,"开放访问");
+  const logs=await (await admin("requests")).json();assert.equal(logs.requests[0].operation,"agent_run");assert.equal(logs.requests[0].client,"Test client");
 });
 
 test("request filters, cursor pagination, retention and trend buckets", async () => {
@@ -223,9 +277,9 @@ test("daily buckets split at Beijing midnight rather than UTC midnight", async (
 
 test("a locally paused MCP status call does not dispatch or create a request metric", async () => {
   const key="paused-owner-account";
-  await fixture({keys:[{api_key:key}],runs:{agent_run_paused:key}});
+  await fixture({keys:[{api_key:key}],tokens:[{token:"client-token"}],runs:{agent_run_paused:key}});
   await admin("keys","PATCH",{api_key:key,disabled:true});
-  const response=await fetch("/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"agent_run_status",arguments:{runId:"agent_run_paused"}}})});
+  const response=await fetch("/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream","x-api-key":"client-token"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"agent_run_status",arguments:{runId:"agent_run_paused"}}})});
   assert.equal(response.status, 503);
   const logs=(await (await admin("requests")).json()).requests;
   assert.deepEqual(logs, []);

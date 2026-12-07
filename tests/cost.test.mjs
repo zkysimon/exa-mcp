@@ -8,12 +8,12 @@ const json = (data, status = 200) => new MockResponse(JSON.stringify(data), { st
 const toolReply = structuredContent => json({ jsonrpc: "2.0", id: 1, result: { content: [], structuredContent } });
 let runtime, upstream, attempts, persistPath;
 const fetch = (path, method = "GET", body) => runtime.dispatchFetch("http://localhost" + path, {
-  method, headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+  method, headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-api-key": "test-cost-client" },
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });
 const admin = async (path = "requests") => (await runtime.dispatchFetch("http://localhost/admin/api/" + path, { headers: { "x-admin-token": "test-admin-token" } })).json();
 const logs = async () => (await admin()).requests;
-const setup = async () => fetch("/__fixture", "POST", { keys: [{ api_key: "cost-account-A" }, { api_key: "cost-account-B" }] });
+const setup = async () => fetch("/__fixture", "POST", { keys: [{ api_key: "cost-account-A" }, { api_key: "cost-account-B" }], tokens: [{ token: "test-cost-client" }] });
 const options = () => ({ outboundService: async (request) => { attempts++; return upstream(request); }, ...(persistPath ? { resourcePersistencePath: persistPath } : {}) });
 const call = async (name, args) => {
   const response = await fetch("/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
