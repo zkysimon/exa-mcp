@@ -62,14 +62,18 @@ export async function proxyHostedMcp(request: Request, env: Env, body: Uint8Arra
     const response = usedKey
       ? await fetchExaWithKey(env, usedKey, build)
       : await fetchExa(env, key => { usedKey = key; return build(key); }, 4, {
-        retryNetwork: false, accountScope: await accountScope(request),
+        signal: request.signal, retryNetwork: false, accountScope: await accountScope(request),
       });
+    // A different run owner receives no session header; its 404 is unrelated.
+    if (session && sessionOwner && usedKey === sessionOwner && response.status === 404) {
+      await pool.forgetMcpSession(session, sessionOwner);
+    }
     if (!response.ok || !usedKey) return response;
 
     const key = usedKey;
     const newSession = response.headers.get("mcp-session-id");
     if (newSession && newSession !== session) await pool.rememberMcpSession(newSession, key);
-    if (session && request.method === "DELETE") await pool.forgetMcpSession(session);
+    if (session && sessionOwner === key && request.method === "DELETE") await pool.forgetMcpSession(session, key);
     if (!tool || !object(rpc)) return response;
 
     let endpoint = "/search";

@@ -56,9 +56,10 @@ export async function proxyAgentRequest(
     response = owner
       ? await fetchExaWithKey(env, owner, makeRequest)
       : await fetchExa(env, (apiKey) => { usedKey = apiKey; return makeRequest(apiKey); }, 4, {
-        retryNetwork: request.method === "GET", accountScope, independentCreate,
+        signal: request.signal, retryNetwork: request.method === "GET", accountScope, independentCreate,
       });
   } catch {
+    request.signal.throwIfAborted();
     return jsonError(502, create
       ? "Agent 创建请求未获得可靠响应，未自动重发以免重复创建任务；请检查任务列表确认"
       : "请求 Agent 上游时发生网络异常");

@@ -23,6 +23,7 @@ export default {
     const path = url.pathname;
 
     try {
+      request.signal.throwIfAborted();
       if (request.method === "OPTIONS") return preflight();
 
       if (path === "/") return jsonError(401, "Unauthorized: 未提供 Exa 访问密钥");
@@ -60,6 +61,7 @@ export default {
         trackCall(env, "REST", route?.operation ?? "/other", () => proxyRequest(request, env), knownRoute),
       );
     } catch (err) {
+      if (request.signal.aborted) return new Response(null, { status: 499 });
       log({
         message: "unhandled request error",
         error: err instanceof Error ? err.message : String(err),
@@ -137,7 +139,7 @@ async function proxyRequest(request: Request, env: Env, mcp = false): Promise<Re
     const stateless = /^\/(?:search|contents|answer|findSimilar|context|chat\/completions)\/?$/.test(incoming.pathname);
     const scope = stateless ? undefined : await accountScope(request);
     const upstream = (await proxyAgentRequest(request, env, body, makeRequest, scope)) ??
-      (await fetchExa(env, makeRequest, 4, { retryNetwork: ["GET", "HEAD"].includes(request.method), accountScope: scope }));
+      (await fetchExa(env, makeRequest, 4, { signal: request.signal, retryNetwork: ["GET", "HEAD"].includes(request.method), accountScope: scope }));
     res = observeResponseCost(env, upstream, incoming.pathname);
   }
 

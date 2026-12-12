@@ -330,19 +330,23 @@ export class KeyPool extends DurableObject<Env> {
     this.ctx.storage.sql.exec(`DELETE FROM agent_runs WHERE run_id = ?`, runId);
   }
 
+  static readonly sessionTtl = 7 * 86_400_000;
+
   rememberMcpSession(id: string, apiKey: string): void {
     const now = Date.now();
-    this.ctx.storage.sql.exec(`DELETE FROM mcp_sessions WHERE last_used<?`, now - 7 * 86_400_000);
+    this.ctx.storage.sql.exec(`DELETE FROM mcp_sessions WHERE last_used<?`, now - KeyPool.sessionTtl);
     this.ctx.storage.sql.exec(`INSERT OR REPLACE INTO mcp_sessions VALUES (?,?,?)`, id, apiKey, now);
   }
 
   mcpSessionKey(id: string): string | null {
+    const now = Date.now();
     return this.ctx.storage.sql.exec<{ api_key: string }>(
-      `UPDATE mcp_sessions SET last_used=? WHERE session_id=? RETURNING api_key`, Date.now(), id).toArray()[0]?.api_key ?? null;
+      `UPDATE mcp_sessions SET last_used=? WHERE session_id=? AND last_used>=? RETURNING api_key`,
+      now, id, now - KeyPool.sessionTtl).toArray()[0]?.api_key ?? null;
   }
 
-  forgetMcpSession(id: string): void {
-    this.ctx.storage.sql.exec(`DELETE FROM mcp_sessions WHERE session_id=?`, id);
+  forgetMcpSession(id: string, owner: string): void {
+    this.ctx.storage.sql.exec(`DELETE FROM mcp_sessions WHERE session_id=? AND api_key=?`, id, owner);
   }
 
   // ==================== 访问令牌 ====================

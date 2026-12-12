@@ -47,12 +47,13 @@ export async function fetchExa(
   env: Env,
   makeRequest: (apiKey: string) => Request,
   attempts = 4,
-  options: { retryNetwork?: boolean; accountScope?: string; independentCreate?: boolean } = {},
+  options: { signal?: AbortSignal; retryNetwork?: boolean; accountScope?: string; independentCreate?: boolean } = {},
 ): Promise<Response> {
   const pool = keyPool(env);
   let last: Response | null = null;
 
   for (let i = 0; i < attempts; i++) {
+    options.signal?.throwIfAborted();
     const account = await pool.pickKey(options.accountScope, i > 0 && options.independentCreate === true);
     if (!account) {
       return last ?? new Response(
@@ -66,16 +67,19 @@ export async function fetchExa(
 
     if (last) await last.body?.cancel();
     const request = makeRequest(account.api_key);
+    request.signal.throwIfAborted();
     let res: Response;
     try {
       res = await fetch(request);
     } catch (err) {
+      request.signal.throwIfAborted();
       await recordAttempt(env, account.api_key, 502, i > 0);
       last = null;
       if (options.retryNetwork === false || i === attempts - 1) throw err;
       continue;
     }
 
+    request.signal.throwIfAborted();
     await recordAttempt(env, account.api_key, res.status, i > 0);
 
     if (res.status === 401 || res.status === 402) {
@@ -105,9 +109,15 @@ export async function fetchExaWithKey(env: Env, apiKey: string, makeRequest: (ap
   const pool = keyPool(env);
   if (!(await pool.keyAllowed(apiKey))) return jsonError(503, "该任务所属 Key 已暂停或仍在冷却中，请稍后重试");
   const request = makeRequest(apiKey);
+  request.signal.throwIfAborted();
   let response: Response;
   try { response = await fetch(request); }
-  catch (error) { await recordAttempt(env, apiKey, 502, false); throw error; }
+  catch (error) {
+    request.signal.throwIfAborted();
+    await recordAttempt(env, apiKey, 502, false);
+    throw error;
+  }
+  request.signal.throwIfAborted();
   await recordAttempt(env, apiKey, response.status, false);
   if (response.status === 401 || response.status === 402) await pool.removeKey(apiKey, response.status);
   else if (response.status === 429) await pool.markBad(apiKey);
